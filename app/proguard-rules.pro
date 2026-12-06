@@ -1,0 +1,7 @@
+-keep class com.androidsweeper.app.shizuku.** { *; }
+-keep interface com.androidsweeper.app.shizuku.** { *; }
+-keepclassmembers class * extends com.androidsweeper.app.shizuku.ISweeperShellService$Stub { *; }
+-keep class rikka.shizuku.** { *; }
+-keep class rikka.sui.** { *; }
+-keep class moe.shizuku.api.** { *; }
+-dontwarn rikka.sui.**
