@@ -3,6 +3,8 @@ package com.androidsweeper.app.ui.components
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,13 +13,16 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -36,10 +41,11 @@ import com.androidsweeper.app.data.PermissionStatus
 import com.androidsweeper.app.shizuku.ShizukuState
 import com.androidsweeper.app.ui.theme.OledTokens
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsAndShizukuSheet(
     shizukuState: ShizukuState,
+    shizukuUid: Int,
     preferShizukuSilent: Boolean,
     showSystemApps: Boolean,
     permissionStatus: PermissionStatus,
@@ -48,6 +54,8 @@ fun SettingsAndShizukuSheet(
     onRequestShizukuPermission: () -> Unit,
     onRefreshShizuku: () -> Unit,
     onOpenShizukuAppOrStore: () -> Unit,
+    onOpenDeveloperOptions: () -> Unit,
+    onGrantPermissionsViaShizuku: () -> Unit,
     onGrantUsageAccess: () -> Unit,
     onGrantAllFiles: () -> Unit,
     onScanOrphanFolders: () -> Unit,
@@ -65,6 +73,7 @@ fun SettingsAndShizukuSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
@@ -113,15 +122,19 @@ fun SettingsAndShizukuSheet(
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
                                 Text(
-                                    text = "Silent Batch via Shizuku",
+                                    text = "Shizuku (No Root)",
                                     style = MaterialTheme.typography.titleSmall
                                 )
                                 val statusText = when (shizukuState) {
-                                    ShizukuState.Ready -> "Connected · 1-tap silent uninstall & deep Android/data scan"
+                                    ShizukuState.Ready -> when (shizukuUid) {
+                                        2000 -> "Connected · No Root (Wireless Debugging / ADB) · Full data scan & 1-tap sweep"
+                                        0 -> "Connected · Root Shell · Full data scan & 1-tap sweep"
+                                        else -> "Connected · 1-tap silent uninstall & deep Android/data scan"
+                                    }
                                     ShizukuState.Connecting -> "Connecting to Shizuku shell service…"
-                                    ShizukuState.PermissionRequired -> "Shizuku running · Grant permission to enable"
-                                    ShizukuState.NotRunning -> "Shizuku installed · Start Shizuku service via Wireless Debugging"
-                                    ShizukuState.NotInstalled -> "Optional (No Root) · Using standard Android uninstall prompts"
+                                    ShizukuState.PermissionRequired -> "Shizuku running · Tap Authorize to enable"
+                                    ShizukuState.NotRunning -> "Shizuku installed · Start service via Wireless Debugging"
+                                    ShizukuState.NotInstalled -> "No root needed · Start via Wireless Debugging for full storage sizes & silent uninstall"
                                 }
                                 Text(
                                     text = statusText,
@@ -139,42 +152,92 @@ fun SettingsAndShizukuSheet(
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        when (shizukuState) {
-                            ShizukuState.PermissionRequired -> {
-                                Button(
-                                    onClick = onRequestShizukuPermission,
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Text("Authorize Shizuku")
-                                }
+                    if (shizukuState == ShizukuState.Ready &&
+                        (!permissionStatus.hasUsageAccess || !permissionStatus.hasAllFilesAccess)
+                    ) {
+                        FilledTonalButton(
+                            onClick = onGrantPermissionsViaShizuku,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Auto-Grant Usage & Storage via Shizuku")
+                        }
+                    }
+
+                    if (shizukuState != ShizukuState.Ready) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "No-Root Shizuku Setup (Android 11+)",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "1. Enable Wireless Debugging in Developer Options\n" +
+                                        "2. Open Shizuku → Pairing → enter the 6-digit code\n" +
+                                        "3. Tap Start in Shizuku, then Authorize here",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
-                            ShizukuState.NotRunning -> {
-                                OutlinedButton(
-                                    onClick = onOpenShizukuAppOrStore,
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Text("Open Shizuku")
+                        }
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            when (shizukuState) {
+                                ShizukuState.PermissionRequired -> {
+                                    Button(
+                                        onClick = onRequestShizukuPermission,
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Text("Authorize Shizuku")
+                                    }
                                 }
-                                TextButton(onClick = onRefreshShizuku) {
-                                    Text("Retry")
+                                ShizukuState.NotRunning -> {
+                                    OutlinedButton(
+                                        onClick = onOpenShizukuAppOrStore,
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Text("Open Shizuku")
+                                    }
+                                    TextButton(onClick = onRefreshShizuku) {
+                                        Text("Retry")
+                                    }
                                 }
+                                ShizukuState.NotInstalled -> {
+                                    OutlinedButton(
+                                        onClick = onOpenShizukuAppOrStore,
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Get Shizuku")
+                                    }
+                                }
+                                else -> Unit
                             }
-                            ShizukuState.NotInstalled -> {
-                                OutlinedButton(
-                                    onClick = onOpenShizukuAppOrStore,
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Get Shizuku (Optional)")
-                                }
+
+                            OutlinedButton(
+                                onClick = onOpenDeveloperOptions,
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text("Developer Options")
                             }
-                            else -> Unit
                         }
                     }
                 }

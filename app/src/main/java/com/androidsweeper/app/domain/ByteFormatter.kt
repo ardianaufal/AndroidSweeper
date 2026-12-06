@@ -1,5 +1,6 @@
 package com.androidsweeper.app.domain
 
+import com.androidsweeper.app.model.InstalledApp
 import java.util.Locale
 
 object ByteFormatter {
@@ -50,6 +51,36 @@ object ByteFormatter {
             safeBytes >= KB -> String.format(Locale.US, "%.0f KB", safeBytes / KB)
             else -> "$safeBytes B"
         }
+    }
+
+    fun formatShortBytes(bytes: Long): String {
+        val safeBytes = bytes.coerceAtLeast(0L)
+        return when {
+            safeBytes >= TB -> String.format(Locale.US, "%.1fT", safeBytes / TB)
+            safeBytes >= GB -> String.format(Locale.US, "%.1fG", safeBytes / GB)
+            safeBytes >= MB -> String.format(Locale.US, "%.0fM", safeBytes / MB)
+            safeBytes >= KB -> String.format(Locale.US, "%.0fK", safeBytes / KB)
+            else -> "${safeBytes}B"
+        }
+    }
+
+    fun formatStorageBreakdown(app: InstalledApp): String {
+        if (app.isSizeEstimated &&
+            app.dataBytes == 0L &&
+            app.cacheBytes == 0L &&
+            app.otherBytes == 0L
+        ) {
+            return "APK only · Grant Usage Access or Shizuku"
+        }
+        val parts = buildList {
+            add("App ${formatShortBytes(app.apkBytes)}")
+            add("Data ${formatShortBytes(app.dataBytes)}")
+            add("Cache ${formatShortBytes(app.cacheBytes)}")
+            if (app.otherBytes > 0L) {
+                add("Other ${formatShortBytes(app.otherBytes)}")
+            }
+        }
+        return parts.joinToString(" · ")
     }
 
     fun formatLastOpened(

@@ -116,6 +116,7 @@ fun AppDetailsSheet(
                     val apkFrac = (app.apkBytes / totalSafe).coerceIn(0f, 1f)
                     val dataFrac = (app.dataBytes / totalSafe).coerceIn(0f, 1f)
                     val cacheFrac = (app.cacheBytes / totalSafe).coerceIn(0f, 1f)
+                    val otherFrac = (app.otherBytes / totalSafe).coerceIn(0f, 1f)
 
                     Row(
                         modifier = Modifier
@@ -148,11 +149,20 @@ fun AppDetailsSheet(
                                     .background(MaterialTheme.colorScheme.secondary)
                             )
                         }
+                        if (otherFrac > 0f) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(otherFrac.coerceAtLeast(0.01f))
+                                    .fillMaxHeight()
+                                    .background(com.androidsweeper.app.ui.theme.OledTokens.LiveGreen)
+                            )
+                        }
                     }
 
                     DetailMetricRow("App APK", ByteFormatter.formatBytes(app.apkBytes, 1))
                     DetailMetricRow("User Data", ByteFormatter.formatBytes(app.dataBytes, 1))
                     DetailMetricRow("Cache", ByteFormatter.formatBytes(app.cacheBytes, 1))
+                    DetailMetricRow("Media & Other", ByteFormatter.formatBytes(app.otherBytes, 1))
                 }
             }
 

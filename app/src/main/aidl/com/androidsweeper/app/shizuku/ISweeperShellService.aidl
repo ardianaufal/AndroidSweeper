@@ -8,4 +8,7 @@ interface ISweeperShellService {
     boolean pathExists(String path) = 4;
     boolean deletePath(String path) = 5;
     String[] listChildNames(String directoryPath) = 6;
+    boolean grantAppOpsPermissions(String packageName) = 7;
+    String[] measureSubdirectoriesBytes(String directoryPath) = 8;
+    int getShellUid() = 9;
 }

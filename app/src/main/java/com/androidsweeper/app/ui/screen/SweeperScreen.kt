@@ -2,6 +2,7 @@ package com.androidsweeper.app.ui.screen
 
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -78,6 +79,8 @@ fun SweeperScreen(viewModel: SweeperViewModel) {
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val permissionStatus by viewModel.permissionStatus.collectAsStateWithLifecycle()
     val shizukuState by viewModel.shizukuState.collectAsStateWithLifecycle()
+    val shizukuUid by viewModel.shizukuUid.collectAsStateWithLifecycle()
+    val isShizukuBannerDismissed by viewModel.isShizukuBannerDismissed.collectAsStateWithLifecycle()
     val preferShizukuSilent by viewModel.preferShizukuSilent.collectAsStateWithLifecycle()
     val batchState by viewModel.batchState.collectAsStateWithLifecycle()
     val inspectedApp by viewModel.inspectedApp.collectAsStateWithLifecycle()
@@ -95,6 +98,8 @@ fun SweeperScreen(viewModel: SweeperViewModel) {
         isRefreshing = isRefreshing,
         permissionStatus = permissionStatus,
         shizukuState = shizukuState,
+        shizukuUid = shizukuUid,
+        isShizukuBannerDismissed = isShizukuBannerDismissed,
         preferShizukuSilent = preferShizukuSilent,
         batchState = batchState,
         inspectedApp = inspectedApp,
@@ -117,11 +122,29 @@ fun SweeperScreen(viewModel: SweeperViewModel) {
                 context.startActivity(PermissionStatusHelper.createUsageAccessIntent(context))
             }
         },
+        onOpenAppInfo = {
+            runCatching {
+                context.startActivity(
+                    PermissionStatusHelper.createAppInfoIntent(context.packageName)
+                )
+            }
+        },
         onGrantAllFiles = {
             runCatching {
                 context.startActivity(PermissionStatusHelper.createAllFilesAccessIntent(context))
             }
         },
+        onDismissShizukuBanner = viewModel::dismissShizukuBanner,
+        onOpenDeveloperOptions = {
+            runCatching {
+                context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+            }.onFailure {
+                runCatching {
+                    context.startActivity(Intent(Settings.ACTION_SETTINGS))
+                }
+            }
+        },
+        onGrantPermissionsViaShizuku = viewModel::grantPermissionsViaShizuku,
         onSelectSortMode = viewModel::setSortMode,
         onToggleDirection = viewModel::toggleSortDirection,
         onUpdateSizeWeight = viewModel::updateSizeWeight,
@@ -174,6 +197,8 @@ internal fun SweeperScreenContent(
     isRefreshing: Boolean,
     permissionStatus: com.androidsweeper.app.data.PermissionStatus,
     shizukuState: ShizukuState,
+    shizukuUid: Int = -1,
+    isShizukuBannerDismissed: Boolean = false,
     preferShizukuSilent: Boolean,
     batchState: com.androidsweeper.app.model.BatchFlowState,
     inspectedApp: com.androidsweeper.app.model.InstalledApp?,
@@ -187,7 +212,11 @@ internal fun SweeperScreenContent(
     onCloseSettings: () -> Unit,
     onRefresh: () -> Unit,
     onGrantUsageAccess: () -> Unit,
+    onOpenAppInfo: () -> Unit = {},
     onGrantAllFiles: () -> Unit,
+    onDismissShizukuBanner: () -> Unit = {},
+    onOpenDeveloperOptions: () -> Unit = {},
+    onGrantPermissionsViaShizuku: () -> Unit = {},
     onSelectSortMode: (SortMode) -> Unit,
     onToggleDirection: () -> Unit,
     onUpdateSizeWeight: (Float) -> Unit,
@@ -226,6 +255,7 @@ internal fun SweeperScreenContent(
                 isSearchOpen = isSearchOpen,
                 searchQuery = searchQuery,
                 shizukuState = shizukuState,
+                shizukuUid = shizukuUid,
                 preferShizukuSilent = preferShizukuSilent,
                 onOpenSearch = onOpenSearch,
                 onCloseSearch = onCloseSearch,
@@ -261,12 +291,33 @@ internal fun SweeperScreenContent(
                         storageSlot()
                     }
 
-                    if (!permissionStatus.hasUsageAccess || !permissionStatus.hasAllFilesAccess) {
+                    val showShizukuCard = !isShizukuBannerDismissed &&
+                        shizukuState != ShizukuState.Ready
+                    if (!permissionStatus.hasUsageAccess ||
+                        !permissionStatus.hasAllFilesAccess ||
+                        showShizukuCard
+                    ) {
                         item(key = "permission_banner") {
                             PermissionBanner(
                                 permissionStatus = permissionStatus,
+                                shizukuState = shizukuState,
+                                showShizukuCard = showShizukuCard,
                                 onGrantUsageAccess = onGrantUsageAccess,
-                                onGrantAllFiles = onGrantAllFiles
+                                onOpenAppInfo = onOpenAppInfo,
+                                onGrantAllFiles = onGrantAllFiles,
+                                onShizukuAction = {
+                                    when (shizukuState) {
+                                        ShizukuState.PermissionRequired -> onRequestShizukuPermission()
+                                        ShizukuState.Connecting -> onRefreshShizuku()
+                                        ShizukuState.NotRunning -> {
+                                            onOpenShizukuAppOrStore()
+                                            onRefreshShizuku()
+                                        }
+                                        ShizukuState.NotInstalled -> onOpenSettings()
+                                        ShizukuState.Ready -> Unit
+                                    }
+                                },
+                                onDismissShizukuCard = onDismissShizukuBanner
                             )
                         }
                     }
@@ -376,6 +427,7 @@ internal fun SweeperScreenContent(
     if (showSettingsSheet) {
         SettingsAndShizukuSheet(
             shizukuState = shizukuState,
+            shizukuUid = shizukuUid,
             preferShizukuSilent = preferShizukuSilent,
             showSystemApps = showSystemApps,
             permissionStatus = permissionStatus,
@@ -384,6 +436,8 @@ internal fun SweeperScreenContent(
             onRequestShizukuPermission = onRequestShizukuPermission,
             onRefreshShizuku = onRefreshShizuku,
             onOpenShizukuAppOrStore = onOpenShizukuAppOrStore,
+            onOpenDeveloperOptions = onOpenDeveloperOptions,
+            onGrantPermissionsViaShizuku = onGrantPermissionsViaShizuku,
             onGrantUsageAccess = onGrantUsageAccess,
             onGrantAllFiles = onGrantAllFiles,
             onScanOrphanFolders = onScanOrphanFolders,
@@ -424,6 +478,7 @@ private fun SweeperTopBar(
     isSearchOpen: Boolean,
     searchQuery: String,
     shizukuState: ShizukuState,
+    shizukuUid: Int = -1,
     preferShizukuSilent: Boolean,
     onOpenSearch: () -> Unit,
     onCloseSearch: () -> Unit,
@@ -512,6 +567,11 @@ private fun SweeperTopBar(
                     )
 
                     val isSilentReady = shizukuState == ShizukuState.Ready && preferShizukuSilent
+                    val pillText = when {
+                        isSilentReady && shizukuUid == 2000 -> "Shizuku · No Root"
+                        isSilentReady -> "Shizuku"
+                        else -> "Standard"
+                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -539,7 +599,7 @@ private fun SweeperTopBar(
                             Spacer(modifier = Modifier.width(3.dp))
                         }
                         Text(
-                            text = if (isSilentReady) "Shizuku" else "Standard",
+                            text = pillText,
                             style = MaterialTheme.typography.labelSmall,
                             color = if (isSilentReady) {
                                 OledTokens.LiveGreen

@@ -89,6 +89,48 @@ class SweeperShellService() : ISweeperShellService.Stub() {
         }.getOrDefault(false)
     }
 
+    override fun grantAppOpsPermissions(packageName: String?): Boolean {
+        if (packageName.isNullOrBlank() || !packageRegex.matches(packageName)) {
+            return false
+        }
+        return runCatching {
+            val usageExit = ProcessBuilder(
+                "appops",
+                "set",
+                packageName,
+                "GET_USAGE_STATS",
+                "allow"
+            ).redirectErrorStream(true).start().waitFor()
+
+            val storageExit = ProcessBuilder(
+                "appops",
+                "set",
+                packageName,
+                "MANAGE_EXTERNAL_STORAGE",
+                "allow"
+            ).redirectErrorStream(true).start().waitFor()
+
+            usageExit == 0 || storageExit == 0
+        }.getOrDefault(false)
+    }
+
+    override fun measureSubdirectoriesBytes(directoryPath: String?): Array<String> {
+        if (directoryPath.isNullOrBlank()) return emptyArray()
+        return runCatching {
+            val dir = File(directoryPath)
+            if (!dir.exists() || !dir.isDirectory) return emptyArray()
+            val children = dir.listFiles() ?: return emptyArray()
+            val results = ArrayList<String>(children.size)
+            for (child in children) {
+                val bytes = computeSize(child, 0)
+                results.add("${child.name}\t$bytes")
+            }
+            results.toTypedArray()
+        }.getOrDefault(emptyArray())
+    }
+
+    override fun getShellUid(): Int = android.os.Process.myUid()
+
     private fun computeSize(file: File, depth: Int): Long {
         if (depth > 32 || !file.exists()) return 0L
         if (runCatching { Files.isSymbolicLink(file.toPath()) }.getOrDefault(false)) return 0L

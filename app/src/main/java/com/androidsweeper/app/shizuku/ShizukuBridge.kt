@@ -31,11 +31,17 @@ class ShizukuBridge(private val context: Context) {
     private val _state = MutableStateFlow<ShizukuState>(ShizukuState.NotInstalled)
     val state: StateFlow<ShizukuState> = _state.asStateFlow()
 
+    private val _shellUid = MutableStateFlow(-1)
+    val shellUid: StateFlow<Int> = _shellUid.asStateFlow()
+
     @Volatile
     private var shellService: ISweeperShellService? = null
 
     @Volatile
     private var isBinding = false
+
+    @Volatile
+    private var bindingStartedAtMs = 0L
 
     private val userServiceArgs: Shizuku.UserServiceArgs by lazy {
         Shizuku.UserServiceArgs(
@@ -50,18 +56,40 @@ class ShizukuBridge(private val context: Context) {
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             isBinding = false
-            shellService = ISweeperShellService.Stub.asInterface(service)
-            _state.value = if (shellService != null) {
-                ShizukuState.Ready
+            bindingStartedAtMs = 0L
+            val stub = ISweeperShellService.Stub.asInterface(service)
+            shellService = stub
+            if (stub != null) {
+                _shellUid.value = runCatching { stub.shellUid }.getOrDefault(-1)
+                _state.value = ShizukuState.Ready
             } else {
-                ShizukuState.NotRunning
+                _shellUid.value = -1
+                _state.value = ShizukuState.NotRunning
             }
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
             isBinding = false
+            bindingStartedAtMs = 0L
             shellService = null
+            _shellUid.value = -1
             refreshState()
+        }
+
+        override fun onBindingDied(name: ComponentName?) {
+            isBinding = false
+            bindingStartedAtMs = 0L
+            shellService = null
+            _shellUid.value = -1
+            refreshState()
+        }
+
+        override fun onNullBinding(name: ComponentName?) {
+            isBinding = false
+            bindingStartedAtMs = 0L
+            shellService = null
+            _shellUid.value = -1
+            _state.value = ShizukuState.NotRunning
         }
     }
 
@@ -96,17 +124,25 @@ class ShizukuBridge(private val context: Context) {
     }
 
     fun refreshState() {
-        if (!isShizukuAppInstalled()) {
-            shellService = null
-            isBinding = false
-            _state.value = ShizukuState.NotInstalled
-            return
-        }
-
         val binderAlive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
         if (!binderAlive) {
             shellService = null
             isBinding = false
+            bindingStartedAtMs = 0L
+            _shellUid.value = -1
+            _state.value = if (isShizukuAppInstalled()) {
+                ShizukuState.NotRunning
+            } else {
+                ShizukuState.NotInstalled
+            }
+            return
+        }
+
+        if (runCatching { Shizuku.isPreV11() }.getOrDefault(false)) {
+            shellService = null
+            isBinding = false
+            bindingStartedAtMs = 0L
+            _shellUid.value = -1
             _state.value = ShizukuState.NotRunning
             return
         }
@@ -118,25 +154,40 @@ class ShizukuBridge(private val context: Context) {
         if (!granted) {
             shellService = null
             isBinding = false
+            bindingStartedAtMs = 0L
+            _shellUid.value = -1
             _state.value = ShizukuState.PermissionRequired
             return
         }
 
         if (shellService != null && shellService?.asBinder()?.isBinderAlive == true) {
+            if (_shellUid.value < 0) {
+                _shellUid.value = runCatching { shellService?.shellUid ?: -1 }.getOrDefault(-1)
+            }
             _state.value = ShizukuState.Ready
             return
+        }
+
+        if (isBinding && System.currentTimeMillis() - bindingStartedAtMs > 6_000L) {
+            isBinding = false
         }
 
         bindServiceIfNeeded()
     }
 
     fun requestPermission() {
-        if (!isShizukuAppInstalled()) {
-            _state.value = ShizukuState.NotInstalled
-            return
-        }
         val binderAlive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
         if (!binderAlive) {
+            _shellUid.value = -1
+            _state.value = if (isShizukuAppInstalled()) {
+                ShizukuState.NotRunning
+            } else {
+                ShizukuState.NotInstalled
+            }
+            return
+        }
+        if (runCatching { Shizuku.isPreV11() }.getOrDefault(false)) {
+            _shellUid.value = -1
             _state.value = ShizukuState.NotRunning
             return
         }
@@ -153,17 +204,20 @@ class ShizukuBridge(private val context: Context) {
     }
 
     private fun bindServiceIfNeeded() {
-        if (isBinding) {
+        val now = System.currentTimeMillis()
+        if (isBinding && now - bindingStartedAtMs <= 6_000L) {
             _state.value = ShizukuState.Connecting
             return
         }
         isBinding = true
+        bindingStartedAtMs = now
         _state.value = ShizukuState.Connecting
         val result = runCatching {
             Shizuku.bindUserService(userServiceArgs, serviceConnection)
         }
         if (result.isFailure) {
             isBinding = false
+            bindingStartedAtMs = 0L
             _state.value = ShizukuState.NotRunning
         }
     }
@@ -203,6 +257,30 @@ class ShizukuBridge(private val context: Context) {
         runCatching { service.deletePath(path) }.getOrDefault(false)
     }
 
+    suspend fun grantSelfPermissions(): Boolean = withContext(Dispatchers.IO) {
+        val service = shellService ?: return@withContext false
+        runCatching { service.grantAppOpsPermissions(context.packageName) }.getOrDefault(false)
+    }
+
+    suspend fun measureSubdirectoriesBytes(directoryPath: String): Map<String, Long> =
+        withContext(Dispatchers.IO) {
+            val service = shellService ?: return@withContext emptyMap()
+            runCatching {
+                val entries = service.measureSubdirectoriesBytes(directoryPath)
+                    ?: return@withContext emptyMap()
+                val map = HashMap<String, Long>(entries.size)
+                for (entry in entries) {
+                    val tabIdx = entry.lastIndexOf('\t')
+                    if (tabIdx > 0) {
+                        val name = entry.substring(0, tabIdx)
+                        val bytes = entry.substring(tabIdx + 1).toLongOrNull() ?: 0L
+                        map[name] = bytes
+                    }
+                }
+                map
+            }.getOrDefault(emptyMap())
+        }
+
     fun isReady(): Boolean =
         _state.value == ShizukuState.Ready && shellService?.asBinder()?.isBinderAlive == true
 
@@ -217,6 +295,8 @@ class ShizukuBridge(private val context: Context) {
         }
         shellService = null
         isBinding = false
+        bindingStartedAtMs = 0L
+        _shellUid.value = -1
     }
 
     private fun isShizukuAppInstalled(): Boolean {

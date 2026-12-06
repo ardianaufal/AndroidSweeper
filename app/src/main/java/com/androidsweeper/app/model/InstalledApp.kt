@@ -7,6 +7,7 @@ data class InstalledApp(
     val apkBytes: Long,
     val dataBytes: Long,
     val cacheBytes: Long,
+    val otherBytes: Long = 0L,
     val totalBytes: Long,
     val isSizeEstimated: Boolean,
     val lastUsedTimestampMs: Long,

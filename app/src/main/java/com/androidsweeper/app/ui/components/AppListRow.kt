@@ -190,6 +190,16 @@ fun AppListRow(
                     )
                 }
             }
+
+            Text(
+                text = ByteFormatter.formatStorageBreakdown(app),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFeatureSettings = "tnum"
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
 
         Spacer(modifier = Modifier.width(10.dp))
@@ -209,8 +219,9 @@ fun AppListRow(
                 color = MaterialTheme.colorScheme.onSurface
             )
             if (app.isSizeEstimated) {
+                val hasPartialExtras = (app.dataBytes + app.cacheBytes + app.otherBytes) > 0L
                 Text(
-                    text = "APK only",
+                    text = if (hasPartialExtras) "Partial" else "APK only",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

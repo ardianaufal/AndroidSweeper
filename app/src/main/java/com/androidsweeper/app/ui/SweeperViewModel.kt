@@ -39,8 +39,8 @@ class SweeperViewModel(application: Application) : AndroidViewModel(application)
 
     private val appContext = application.applicationContext
     private val storageMonitor = StorageMonitor()
-    private val appsRepository = InstalledAppsRepository(appContext)
     val shizukuBridge = ShizukuBridge(appContext)
+    private val appsRepository = InstalledAppsRepository(appContext, shizukuBridge)
     private val residualScanner = ResidualFilesScanner(appContext, shizukuBridge)
 
     val storageInfo: StateFlow<StorageInfo> = storageMonitor
@@ -52,6 +52,10 @@ class SweeperViewModel(application: Application) : AndroidViewModel(application)
         )
 
     val shizukuState: StateFlow<ShizukuState> = shizukuBridge.state
+    val shizukuUid: StateFlow<Int> = shizukuBridge.shellUid
+
+    private val _isShizukuBannerDismissed = MutableStateFlow(false)
+    val isShizukuBannerDismissed: StateFlow<Boolean> = _isShizukuBannerDismissed.asStateFlow()
 
     private val _permissionStatus = MutableStateFlow(PermissionStatusHelper.checkPermissions(appContext))
     val permissionStatus: StateFlow<PermissionStatus> = _permissionStatus.asStateFlow()
@@ -133,6 +137,25 @@ class SweeperViewModel(application: Application) : AndroidViewModel(application)
 
     init {
         loadApps(isUserRefresh = false)
+        viewModelScope.launch {
+            var wasReady = false
+            shizukuBridge.state.collect { state ->
+                if (state == ShizukuState.Ready) {
+                    if (!wasReady) {
+                        wasReady = true
+                        val currentPerms = PermissionStatusHelper.checkPermissions(appContext)
+                        if (!currentPerms.hasUsageAccess || !currentPerms.hasAllFilesAccess) {
+                            shizukuBridge.grantSelfPermissions()
+                            _permissionStatus.value =
+                                PermissionStatusHelper.checkPermissions(appContext)
+                        }
+                        loadApps(isUserRefresh = false)
+                    }
+                } else {
+                    wasReady = false
+                }
+            }
+        }
     }
 
     fun onResumeLifecycle() {
@@ -141,7 +164,9 @@ class SweeperViewModel(application: Application) : AndroidViewModel(application)
         _permissionStatus.value = updatedPerms
         shizukuBridge.refreshState()
 
-        if (prevPerms.hasUsageAccess != updatedPerms.hasUsageAccess) {
+        if (prevPerms.hasUsageAccess != updatedPerms.hasUsageAccess ||
+            prevPerms.hasAllFilesAccess != updatedPerms.hasAllFilesAccess
+        ) {
             loadApps(isUserRefresh = false)
         }
     }
@@ -159,7 +184,9 @@ class SweeperViewModel(application: Application) : AndroidViewModel(application)
 
             val loaded = appsRepository.loadInstalledApps(
                 includeSystemApps = _showSystemApps.value,
-                hasUsageAccess = perms.hasUsageAccess
+                hasUsageAccess = perms.hasUsageAccess,
+                hasAllFilesAccess = perms.hasAllFilesAccess,
+                isShizukuReady = shizukuBridge.isReady()
             )
             _rawApps.value = loaded
 
@@ -168,6 +195,20 @@ class SweeperViewModel(application: Application) : AndroidViewModel(application)
 
             _isLoadingApps.value = false
             _isRefreshing.value = false
+        }
+    }
+
+    fun dismissShizukuBanner() {
+        _isShizukuBannerDismissed.value = true
+    }
+
+    fun grantPermissionsViaShizuku() {
+        viewModelScope.launch {
+            if (shizukuBridge.isReady()) {
+                shizukuBridge.grantSelfPermissions()
+                _permissionStatus.value = PermissionStatusHelper.checkPermissions(appContext)
+                loadApps(isUserRefresh = true)
+            }
         }
     }
 

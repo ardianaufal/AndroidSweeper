@@ -95,11 +95,12 @@ class MainActivityRuntimeTest {
             composeRule.onAllNodesWithText("Genshin Impact").fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Core header, 1s live storage card, and sort pills render cleanly
+        // Core header, 1s live storage card, Shizuku (No Root) banner, and sort pills render cleanly
         composeRule.onNodeWithText("AndroidSweeper").assertIsDisplayed()
         composeRule.onNodeWithText("Standard").assertIsDisplayed()
         composeRule.onNodeWithText("FREE STORAGE").assertIsDisplayed()
         composeRule.onNodeWithText("LIVE · 1s").assertIsDisplayed()
+        composeRule.onNodeWithText("Shizuku (No Root)").assertIsDisplayed()
         composeRule.onNodeWithText("Sweep Score").assertIsDisplayed()
         composeRule.onNodeWithText("Sweep Weight").assertIsDisplayed()
 
@@ -149,7 +150,8 @@ class MainActivityRuntimeTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Sweeper Settings").assertIsDisplayed()
-        composeRule.onNodeWithText("Silent Batch via Shizuku").assertIsDisplayed()
+        composeRule.onNodeWithText("No-Root Shizuku Setup (Android 11+)").assertIsDisplayed()
+        composeRule.onNodeWithText("Developer Options").assertIsDisplayed()
         composeRule.onNodeWithText("Show System Apps").assertIsDisplayed()
         composeRule.onNodeWithText("Scan Orphaned Leftover Folders").assertIsDisplayed()
     }
